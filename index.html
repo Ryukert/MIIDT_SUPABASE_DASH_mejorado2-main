@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
 
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -45,12 +46,12 @@
         <div class="lg:ml-auto flex flex-wrap items-center gap-2">
           <div class="badge">Realtime</div>
           <div class="badge">PC + Raspberry Pi</div>
-          <div class="badge">Zona horaria: America/Mexico_City</div>
+          <div class="badge">Zona horaria: <span id="tzBadge">Local</span></div>
           <img src="./assets/uagro.png" class="h-12 object-contain ml-1" alt="UAGro">
         </div>
       </div>
 
-      <div class="hero-grid">
+      <div class="hero-grid hero-grid-4">
         <div class="hero-panel">
           <div class="hero-kicker">Estado general</div>
           <div class="hero-value"><span id="dbStatusHero">Desconectado</span></div>
@@ -65,6 +66,11 @@
           <div class="hero-kicker">Muestreo visible</div>
           <div class="hero-value"><span id="totalSamples">0</span></div>
           <div class="hero-sub">Ventana: <b id="winLabel">400</b> pts · Decimación: <b id="decLabel">1</b></div>
+        </div>
+        <div class="hero-panel health-panel">
+          <div class="hero-kicker">Condición RMS</div>
+          <div class="hero-value"><span id="healthScore">Sin baseline</span></div>
+          <div class="hero-sub">Alerta: <b id="healthState">Pendiente</b></div>
         </div>
       </div>
     </div>
@@ -369,6 +375,61 @@
           <div class="chart-shell md:col-span-2"><div class="card-title mb-1">LSM6DSOX (X/Y)</div><div class="chart-note">Sensor integrado en Arduino Nano RP2040 Connect</div><canvas id="chartRPI_C"></canvas></div>
         </div>
       </div>
+    </section>
+
+    <section class="card export-card">
+      <div class="section-head">
+        <div>
+          <div class="card-title">Filtros y exportación avanzada</div>
+          <div class="card-subtitle">Filtra por dispositivo, sensor, fecha y hora. Exporta los datos capturados en CSV o Excel.</div>
+        </div>
+        <div class="pill-counter"><span id="filteredCount">0</span> registros filtrados</div>
+      </div>
+      <div class="grid md:grid-cols-6 gap-3">
+        <div>
+          <label class="lbl">Dispositivo</label>
+          <select id="filterDevice" class="inp">
+            <option value="all">Todos</option>
+            <option value="PC">PC</option>
+            <option value="RPI">Raspberry Pi</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Sensor</label>
+          <select id="filterSensor" class="inp">
+            <option value="all">Todos</option>
+            <option value="A">MPU9250_1</option>
+            <option value="B">MPU9250_2</option>
+            <option value="C">LSM6DSOX</option>
+          </select>
+        </div>
+        <div>
+          <label class="lbl">Desde</label>
+          <input id="filterDateStart" class="inp" type="date" />
+        </div>
+        <div>
+          <label class="lbl">Hasta</label>
+          <input id="filterDateEnd" class="inp" type="date" />
+        </div>
+        <div>
+          <label class="lbl">Hora inicial</label>
+          <input id="filterTimeStart" class="inp" type="time" />
+        </div>
+        <div>
+          <label class="lbl">Hora final</label>
+          <input id="filterTimeEnd" class="inp" type="time" />
+        </div>
+      </div>
+      <div class="grid md:grid-cols-[1fr,auto,auto,auto] gap-3 mt-3">
+        <div>
+          <label class="lbl">Búsqueda rápida</label>
+          <input id="filterSearch" class="inp" placeholder="device_id, sensor_type o session_id" />
+        </div>
+        <div class="flex items-end"><button id="btnApplyFilters" class="btn w-full">Aplicar filtros</button></div>
+        <div class="flex items-end"><button id="btnExportFilteredCsv" class="btn w-full">Exportar CSV filtrado</button></div>
+        <div class="flex items-end"><button id="btnExportFilteredXlsx" class="btn btn-primary w-full">Exportar Excel</button></div>
+      </div>
+      <div class="filter-summary" id="filterSummary">Sin filtros aplicados. Se exportarán todos los registros capturados durante la sesión.</div>
     </section>
 
     <section class="card">

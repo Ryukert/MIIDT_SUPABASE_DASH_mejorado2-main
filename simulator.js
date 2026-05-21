@@ -7,7 +7,7 @@ export function startSimulator({ onSample, periodMs = 80 }) {
 
   timer = setInterval(() => {
     const t = (Date.now() - t0) / 1000;
-    const sensor = ["A", "B", "C"][Math.floor(Math.random() * 3)];
+    const sensor = ["mpu9250_1", "mpu9250_2", "lsm6dsox"][Math.floor(Math.random() * 3)];
 
     const x = Math.sin(t * 2.5) * 0.02 + (Math.random() - 0.5) * 0.01;
     const y = Math.cos(t * 2.2) * 0.02 + (Math.random() - 0.5) * 0.01;

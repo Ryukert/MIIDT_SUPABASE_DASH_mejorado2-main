@@ -9,7 +9,7 @@ import { createChartsByDevice, pushPoint, redraw } from "./charts.js";
 import { rmsMag, fmt } from "./rms.js";
 
 import { fetchHistory } from "./history.js";
-import { exportLogToCSV } from "./export.js";
+import { exportLogToCSV, exportRowsToCSV, exportRowsToXLSX } from "./export.js";
 import { startSimulator, stopSimulator } from "./simulator.js";
 import { subscribeRealtime } from "./supabaseLive.js";
 
@@ -77,6 +77,21 @@ const ui = {
   streamState: $id("streamState"),
   sampleAge: $id("sampleAge"),
   uiState: $id("uiState"),
+  tzBadge: $id("tzBadge"),
+  healthScore: $id("healthScore"),
+  healthState: $id("healthState"),
+  filterDevice: $id("filterDevice"),
+  filterSensor: $id("filterSensor"),
+  filterDateStart: $id("filterDateStart"),
+  filterDateEnd: $id("filterDateEnd"),
+  filterTimeStart: $id("filterTimeStart"),
+  filterTimeEnd: $id("filterTimeEnd"),
+  filterSearch: $id("filterSearch"),
+  btnApplyFilters: $id("btnApplyFilters"),
+  btnExportFilteredCsv: $id("btnExportFilteredCsv"),
+  btnExportFilteredXlsx: $id("btnExportFilteredXlsx"),
+  filteredCount: $id("filteredCount"),
+  filterSummary: $id("filterSummary"),
 
   // ===== KPI IDs =====
   pc_first_A_t: $id("pc_first_A_t"), pc_first_A_x: $id("pc_first_A_x"), pc_first_A_y: $id("pc_first_A_y"),
@@ -127,6 +142,8 @@ const buffersByDevice = {
 let baselineRms = null;
 let decCounter = 0;
 const overview = { total: 0, PC: 0, RPI: 0, lastSeen: '-', activeDevice: '-', activeSensor: '-' };
+const capturedRows = [];
+let filteredRowsCache = [];
 
 // KPI: “primera lectura” solo 1 vez por device/sensor
 const kpiFirstSet = { PC: { A:false, B:false, C:false }, RPI: { A:false, B:false, C:false } };
@@ -175,19 +192,31 @@ function fmt6(v){
   return n.toFixed(6);
 }
 
-// ✅ Hora LOCAL (America/Mexico_City) HH:MM:SS
+// ✅ Hora local del navegador, útil si el panel se opera desde Tijuana, Guerrero u otra sede.
 function fmtLocalHHMMSS(ts){
   const d = ts instanceof Date ? ts : new Date(ts);
   if (isNaN(d)) return "-";
-  const parts = new Intl.DateTimeFormat('es-MX', {
-    timeZone: 'America/Mexico_City',
+  return new Intl.DateTimeFormat('es-MX', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
     hour12: false,
-  }).formatToParts(d);
-  const get = (t) => parts.find(p => p.type === t)?.value || '00';
-  return `${get('hour')}:${get('minute')}:${get('second')}`;
+  }).format(d);
+}
+
+function fmtLocalDate(ts){
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (isNaN(d)) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function fmtLocalTimeHM(ts){
+  const d = ts instanceof Date ? ts : new Date(ts);
+  if (isNaN(d)) return "";
+  return `${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;
 }
 
 function fmtLocalLabel(ts){
@@ -245,6 +274,72 @@ function updateOverviewUI(){
   ui.lastSeen.textContent = overview.lastSeen;
   ui.activeDevice.textContent = overview.activeDevice;
   ui.activeSensor.textContent = overview.activeSensor;
+}
+
+function setHealthState(ratio){
+  if (!ui.healthScore || !ui.healthState) return;
+  ui.healthScore.classList.remove('health-ok','health-warn','health-risk');
+  ui.healthState.classList.remove('health-ok','health-warn','health-risk');
+  if (!Number.isFinite(ratio)) {
+    ui.healthScore.textContent = 'Sin baseline';
+    ui.healthState.textContent = 'Pendiente';
+    return;
+  }
+  ui.healthScore.textContent = `${ratio.toFixed(3)}×`;
+  if (ratio < 1.25) {
+    ui.healthState.textContent = 'Normal';
+    ui.healthScore.classList.add('health-ok');
+    ui.healthState.classList.add('health-ok');
+  } else if (ratio < 1.75) {
+    ui.healthState.textContent = 'Vigilancia';
+    ui.healthScore.classList.add('health-warn');
+    ui.healthState.classList.add('health-warn');
+  } else {
+    ui.healthState.textContent = 'Revisar señal';
+    ui.healthScore.classList.add('health-risk');
+    ui.healthState.classList.add('health-risk');
+  }
+}
+
+function getFilteredRows(){
+  const dev = ui.filterDevice?.value || 'all';
+  const sensor = ui.filterSensor?.value || 'all';
+  const d0 = ui.filterDateStart?.value || '';
+  const d1 = ui.filterDateEnd?.value || '';
+  const t0 = ui.filterTimeStart?.value || '';
+  const t1 = ui.filterTimeEnd?.value || '';
+  const q = String(ui.filterSearch?.value || '').trim().toLowerCase();
+
+  return capturedRows.filter(r => {
+    if (dev !== 'all' && r.devKey !== dev) return false;
+    if (sensor !== 'all' && r.sensorKey !== sensor) return false;
+    if (d0 && r.localDate < d0) return false;
+    if (d1 && r.localDate > d1) return false;
+    if (t0 && r.localTime < t0) return false;
+    if (t1 && r.localTime > t1) return false;
+    if (q) {
+      const hay = `${r.deviceId} ${r.sensorType} ${r.sessionId} ${r.devKey}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function updateFilterSummary(){
+  filteredRowsCache = getFilteredRows();
+  if (ui.filteredCount) ui.filteredCount.textContent = String(filteredRowsCache.length);
+  if (!ui.filterSummary) return;
+  const parts = [];
+  const dev = ui.filterDevice?.value || 'all';
+  const sensor = ui.filterSensor?.value || 'all';
+  if (dev !== 'all') parts.push(`dispositivo ${dev}`);
+  if (sensor !== 'all') parts.push(`sensor ${sensor}`);
+  if (ui.filterDateStart?.value || ui.filterDateEnd?.value) parts.push(`fecha ${ui.filterDateStart?.value || 'inicio'} a ${ui.filterDateEnd?.value || 'fin'}`);
+  if (ui.filterTimeStart?.value || ui.filterTimeEnd?.value) parts.push(`hora ${ui.filterTimeStart?.value || '00:00'} a ${ui.filterTimeEnd?.value || '23:59'}`);
+  if (ui.filterSearch?.value) parts.push(`búsqueda "${ui.filterSearch.value}"`);
+  ui.filterSummary.textContent = parts.length
+    ? `Filtro activo: ${parts.join(' · ')}. Registros listos para exportar: ${filteredRowsCache.length}.`
+    : `Sin filtros aplicados. Registros capturados listos para exportar: ${filteredRowsCache.length}.`;
 }
 
 function resetOverview(){
@@ -329,9 +424,12 @@ function updateRmsUI() {
   ui.rmsBase.textContent = fmt(baselineRms);
 
   if (Number.isFinite(rms) && Number.isFinite(baselineRms) && baselineRms > 0) {
-    ui.rmsRatio.textContent = (rms / baselineRms).toFixed(3);
+    const ratio = rms / baselineRms;
+    ui.rmsRatio.textContent = ratio.toFixed(3);
+    setHealthState(ratio);
   } else {
     ui.rmsRatio.textContent = "-";
+    setHealthState(null);
   }
 }
 
@@ -363,6 +461,8 @@ function clearAll() {
   }
 
   log.clear();
+  capturedRows.length = 0;
+  updateFilterSummary();
   resetOverview();
   updateRmsUI();
   setNotice('Vista limpia. Puedes volver a cargar histórico o continuar con realtime.', 'info');
@@ -393,6 +493,21 @@ function ingestRow(row) {
 
   // buffers + chart (también con etiqueta UTC)
   const point = { t: ts.getTime(), x, y, label: labelLocal, sensor: sensorType, device: row.device_id };
+  const mag = Math.hypot(x, y);
+  capturedRows.push({
+    tsMs: ts.getTime(),
+    tsIso: ts.toISOString(),
+    label: labelLocal,
+    localDate: fmtLocalDate(ts),
+    localTime: fmtLocalTimeHM(ts),
+    devKey,
+    deviceId: row.device_id || devKey,
+    sensorKey: key,
+    sensorType,
+    sessionId: row.session_id || '',
+    x, y, mag,
+  });
+  if (capturedRows.length % 25 === 0 || capturedRows.length < 10) updateFilterSummary();
 
   const buf = buffersByDevice[devKey][key];
   buf.push(point);
@@ -401,8 +516,6 @@ function ingestRow(row) {
   const chart = chartsByDevice[devKey][key];
   pushPoint(chart, labelLocal, x, y, maxPoints);
   redraw(chart);
-
-  const mag = Math.hypot(x, y);
 
   // log
   log.push({ label: labelLocal, device: row.device_id || devKey, sensor: `${devKey} • ${sensorType}`, x, y, mag });
@@ -490,7 +603,10 @@ async function connectSelected() {
         tsField: fbCfg.tsField,
         sessionId,
         onStatus: setRt,
-        onInsert: (row) => ingestRow(row),
+        onInsert: (row) => {
+          if (sessionId && String(row?.session_id || '').trim() !== String(sessionId).trim()) return;
+          ingestRow(row);
+        },
       });
 
     } else {
@@ -522,7 +638,10 @@ async function connectSelected() {
         sb,
         table,
         onStatus: setRt,
-        onInsert: (row) => ingestRow(row),
+        onInsert: (row) => {
+          if (sessionId && String(row?.session_id || '').trim() !== String(sessionId).trim()) return;
+          ingestRow(row);
+        },
       });
     }
 
@@ -624,10 +743,34 @@ wireBasicControls({
   },
 });
 
+ui.btnApplyFilters?.addEventListener('click', () => {
+  updateFilterSummary();
+  setNotice(`Filtros aplicados. Registros encontrados: ${filteredRowsCache.length}.`, filteredRowsCache.length ? 'ok' : 'warn');
+});
+
+for (const el of [ui.filterDevice, ui.filterSensor, ui.filterDateStart, ui.filterDateEnd, ui.filterTimeStart, ui.filterTimeEnd, ui.filterSearch]) {
+  el?.addEventListener('change', updateFilterSummary);
+  el?.addEventListener('input', updateFilterSummary);
+}
+
+ui.btnExportFilteredCsv?.addEventListener('click', () => {
+  updateFilterSummary();
+  exportRowsToCSV(filteredRowsCache, `miidt_datos_${new Date().toISOString().slice(0,10)}.csv`);
+  setNotice(`CSV filtrado exportado con ${filteredRowsCache.length} registros.`, 'ok');
+});
+
+ui.btnExportFilteredXlsx?.addEventListener('click', () => {
+  updateFilterSummary();
+  const ok = exportRowsToXLSX(filteredRowsCache, `miidt_datos_${new Date().toISOString().slice(0,10)}.xlsx`);
+  setNotice(ok ? `Excel exportado con ${filteredRowsCache.length} registros.` : 'No se pudo cargar SheetJS; se exportó CSV como respaldo.', ok ? 'ok' : 'warn');
+});
+
 // ---------------- boot
 (function boot() {
   setDb(false); setRt("");
+  if (ui.tzBadge) ui.tzBadge.textContent = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local';
   resetOverview();
+  updateFilterSummary();
   setNotice('Listo para conectar. Las credenciales se guardan solo en este navegador.', 'info');
   const src = localStorage.getItem(DB_SOURCE_LS) || 'supabase';
   if (ui.dbSource) ui.dbSource.value = src;
