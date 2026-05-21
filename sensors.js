@@ -11,6 +11,9 @@ function norm(s) {
 export function pickSensorKey(sensorType) {
   const s = norm(sensorType);
   if (MAP[s]) return MAP[s];
+  if (s === "a" || s === "sensor_a" || s === "sensor a") return "A";
+  if (s === "b" || s === "sensor_b" || s === "sensor b") return "B";
+  if (s === "c" || s === "sensor_c" || s === "sensor c") return "C";
 
   if (s.includes("mpu9250") && (s.includes("_1") || s.includes("#1") || s.includes(" 1"))) return "A";
   if (s.includes("mpu9250") && (s.includes("_2") || s.includes("#2") || s.includes(" 2"))) return "B";

@@ -203,3 +203,26 @@ tbody tr:hover{ background:#f8fafc; }
 .status-value{ margin-top:6px; font-size:1rem; font-weight:900; color:#0f172a; }
 .log-scroll{ max-height: 420px; overflow:auto; border:1px solid rgba(226,232,240,.9); border-radius:16px; }
 .chart-shell canvas{ width:100% !important; height:290px !important; }
+
+/* ===== Mejoras MIIDT 2026: filtros, exportación y estado RMS ===== */
+.hero-grid-4{ grid-template-columns: repeat(4,minmax(0,1fr)); }
+@media (max-width: 1100px){ .hero-grid-4{ grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 700px){ .hero-grid-4{ grid-template-columns:1fr; } }
+.health-panel{ position:relative; overflow:hidden; }
+.health-panel::after{
+  content:""; position:absolute; right:-28px; bottom:-36px; width:120px; height:120px; border-radius:999px;
+  background:radial-gradient(circle, rgba(255,255,255,.18), transparent 68%);
+}
+.pill-counter{
+  border:1px solid rgba(31,58,95,.16); background:rgba(31,58,95,.06); color:#1F3A5F;
+  border-radius:999px; padding:8px 12px; font-size:12px; font-weight:900; white-space:nowrap;
+}
+.export-card{ border-color:rgba(31,58,95,.14); }
+.filter-summary{
+  margin-top:12px; border-radius:14px; padding:10px 12px; background:#f8fafc; border:1px dashed rgba(100,116,139,.28);
+  color:#475569; font-size:13px; font-weight:700;
+}
+.health-ok{ color:#16a34a !important; }
+.health-warn{ color:#f59e0b !important; }
+.health-risk{ color:#dc2626 !important; }
+.log-scroll table{ min-width:760px; }
